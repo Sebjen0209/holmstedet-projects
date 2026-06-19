@@ -19,6 +19,7 @@ type ProjectStore interface {
 	DoesProjectExist(string) (bool, error)
 	InsertProject(types.Project) error
 	GetProject(string) (types.Project, error)
+	ListProjects() ([]types.Project, error)
 	DeleteProject(string) error
 	EditProject(string, types.Project) (types.Project, error)
 }
@@ -62,19 +63,18 @@ func (d *DynamoDBClient) InsertProject(project types.Project) error {
 		project.ProjectID = uuid.New().String()
 	}
 
-	//assemble the item (project)
-	item := &dynamodb.PutItemInput{
-		TableName: aws.String(TABLE_NAME),
-		Item: map[string]*dynamodb.AttributeValue{
-			"projectID":   {S: aws.String(project.ProjectID)},
-			"title":       {S: aws.String(project.Title)},
-			"description": {S: aws.String(project.Description)},
-			"repo":        {S: aws.String(project.Repo)},
-		},
+	// Marshal the whole struct (including the optional nested case study) so we
+	// don't have to hand-map every attribute — MarshalMap walks nested
+	// lists/maps for us using the json struct tags.
+	av, err := dynamodbattribute.MarshalMap(project)
+	if err != nil {
+		return err
 	}
 
-	_, err := d.databaseStore.PutItem(item)
-
+	_, err = d.databaseStore.PutItem(&dynamodb.PutItemInput{
+		TableName: aws.String(TABLE_NAME),
+		Item:      av,
+	})
 	if err != nil {
 		return err
 	}
@@ -107,6 +107,23 @@ func (d *DynamoDBClient) GetProject(projectID string) (types.Project, error) {
 	return project, nil
 }
 
+func (d *DynamoDBClient) ListProjects() ([]types.Project, error) {
+	result, err := d.databaseStore.Scan(&dynamodb.ScanInput{
+		TableName: aws.String(TABLE_NAME),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var projects []types.Project
+	err = dynamodbattribute.UnmarshalListOfMaps(result.Items, &projects)
+	if err != nil {
+		return nil, err
+	}
+
+	return projects, nil
+}
+
 func (d *DynamoDBClient) DeleteProject(projectID string) error {
 	item := &dynamodb.DeleteItemInput{
 		TableName: aws.String(TABLE_NAME),
@@ -127,33 +144,24 @@ func (d *DynamoDBClient) DeleteProject(projectID string) error {
 }
 
 func (d *DynamoDBClient) EditProject(projectID string, updatedProject types.Project) (types.Project, error) {
-	item := &dynamodb.UpdateItemInput{
-		TableName: aws.String(TABLE_NAME), //the table we want to update
-		Key: map[string]*dynamodb.AttributeValue{ //Which item I want to update, identified by the "projectID"
-			"projectID": {
-				S: aws.String(projectID),
-			},
-		},
-		UpdateExpression: aws.String("SET title = :title, description = :desc, repo = :repo"), //which fields that I want updated
-		ExpressionAttributeValues: map[string]*dynamodb.AttributeValue{ //Maps placeholders (:title, :desc, :repo) to their new actual values.
-			":title": {S: aws.String(updatedProject.Title)},
-			":desc":  {S: aws.String(updatedProject.Description)},
-			":repo":  {S: aws.String(updatedProject.Repo)},
-		},
-		ReturnValues: aws.String("ALL_NEW"), //"ALL_NEW" asks DynamoDB to return the whole updated item.
-	}
+	// Full-item replace: the project now carries a nested, variable-shape case
+	// study, so a fixed "SET title, description, repo" expression can't express
+	// it. PutItem on the same key overwrites the whole record with the edited
+	// version (the caller sends the complete object, including its case study).
+	updatedProject.ProjectID = projectID
 
-	result, err := d.databaseStore.UpdateItem(item) //calls the AWS SDK’s method to update a record in DynamoDB.
-	if err != nil {
-		return types.Project{}, err // if there is an error, we return an empty types struct, and an error
-	}
-
-	var updated types.Project
-	err = dynamodbattribute.UnmarshalMap(result.Attributes, &updated) //converts this map into your Go types.Project struct.
+	av, err := dynamodbattribute.MarshalMap(updatedProject)
 	if err != nil {
 		return types.Project{}, err
 	}
 
-	return updated, nil
+	_, err = d.databaseStore.PutItem(&dynamodb.PutItemInput{
+		TableName: aws.String(TABLE_NAME),
+		Item:      av,
+	})
+	if err != nil {
+		return types.Project{}, err
+	}
 
+	return updatedProject, nil
 }

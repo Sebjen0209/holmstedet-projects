@@ -79,12 +79,12 @@ func (api *ApiHandler) CreateProject(request events.APIGatewayProxyRequest) (eve
 		}, err
 	}
 
-	//tjeker om felterne er tomme
-	if input.Description == "" || input.Repo == "" || input.Title == "" {
+	//tjeker om felterne er tomme (repo is optional — not every project has a public repo)
+	if input.Title == "" || input.Description == "" {
 		return events.APIGatewayProxyResponse{
-			Body:       "Invalid request" + err.Error(),
-			StatusCode: http.StatusBadGateway,
-		}, err
+			Body:       "Invalid request: missing required fields (title, description)",
+			StatusCode: http.StatusBadRequest,
+		}, fmt.Errorf("missing required fields")
 	}
 
 	//når vi har tjekket om felterne er udfyldte, så laver vi et project med felterne
@@ -93,6 +93,7 @@ func (api *ApiHandler) CreateProject(request events.APIGatewayProxyRequest) (eve
 		Title:       input.Title,
 		Description: input.Description,
 		Repo:        input.Repo,
+		CaseStudy:   input.CaseStudy, // optional rich case-study content
 	}
 
 	//tjekker om der er fejl på database laget
@@ -109,6 +110,22 @@ func (api *ApiHandler) CreateProject(request events.APIGatewayProxyRequest) (eve
 	return events.APIGatewayProxyResponse{
 		Body:       string(body),
 		StatusCode: http.StatusAccepted,
+	}, nil
+}
+
+func (api *ApiHandler) ListProjects(request events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	projects, err := api.dbStore.ListProjects()
+	if err != nil {
+		return events.APIGatewayProxyResponse{
+			Body:       "Error fetching projects",
+			StatusCode: http.StatusInternalServerError,
+		}, err
+	}
+
+	body, _ := json.Marshal(projects)
+	return events.APIGatewayProxyResponse{
+		Body:       string(body),
+		StatusCode: http.StatusOK,
 	}, nil
 }
 
@@ -159,12 +176,12 @@ func (api *ApiHandler) EditProject(request events.APIGatewayProxyRequest) (event
 		}, err
 	}
 
-	//tjeker om felterne er tomme
-	if input.Description == "" || input.Repo == "" || input.Title == "" {
+	//tjeker om felterne er tomme (repo is optional — not every project has a public repo)
+	if input.Title == "" || input.Description == "" {
 		return events.APIGatewayProxyResponse{
-			Body:       "Invalid request" + err.Error(),
-			StatusCode: http.StatusBadGateway,
-		}, err
+			Body:       "Invalid request: missing required fields (title, description)",
+			StatusCode: http.StatusBadRequest,
+		}, fmt.Errorf("missing required fields")
 	}
 
 	updatedProject := types.Project{
@@ -172,6 +189,7 @@ func (api *ApiHandler) EditProject(request events.APIGatewayProxyRequest) (event
 		Title:       input.Title,
 		Description: input.Description,
 		Repo:        input.Repo,
+		CaseStudy:   input.CaseStudy, // optional rich case-study content
 	}
 
 	// Checks for any errors returned from the database when updating the project

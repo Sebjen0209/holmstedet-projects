@@ -1,12 +1,28 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/aws/aws-cdk-go/awscdk/v2"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsapigateway"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsdynamodb"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awsiam"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslambda"
 	"github.com/aws/constructs-go/constructs/v10"
 	"github.com/aws/jsii-runtime-go"
+)
+
+// SSM parameters holding the admin write config. Both values are created
+// out-of-band (see the deploy notes) so they never land in this stack, the
+// synthesized CloudFormation template, or git:
+//
+//	adminTokenParam  SecureString — the bearer token that gates writes.
+//	adminIPsParam    String — optional comma-separated IP/CIDR allowlist
+//	                 (e.g. "203.0.113.4/32"). Empty/absent = token-only. Update
+//	                 it in SSM when your home IP rotates; no redeploy needed.
+const (
+	adminTokenParam = "/holmstedet/admin-token"
+	adminIPsParam   = "/holmstedet/admin-ips"
 )
 
 type HolmstedetProjectsStackProps struct {
@@ -34,7 +50,35 @@ func NewHolmstedetProjectsStack(scope constructs.Construct, id string, props *Ho
 		Runtime: awslambda.Runtime_PROVIDED_AL2023(),
 		Code:    awslambda.AssetCode_FromAsset(jsii.String("lambda/function.zip"), nil),
 		Handler: jsii.String("main"),
+		Environment: &map[string]*string{
+			"ADMIN_TOKEN_PARAM": jsii.String(adminTokenParam),
+			"ADMIN_IPS_PARAM":   jsii.String(adminIPsParam),
+		},
 	})
+
+	// Allow the Lambda to read the admin config from SSM. The values themselves
+	// are created out-of-band, so they never land in this stack, the
+	// CloudFormation template, or git. Scoped to the /holmstedet/ path prefix.
+	lambdaFunction.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions: jsii.Strings("ssm:GetParameter"),
+		Resources: &[]*string{
+			stack.FormatArn(&awscdk.ArnComponents{
+				Service:      jsii.String("ssm"),
+				Resource:     jsii.String("parameter"),
+				ResourceName: jsii.String("holmstedet/*"),
+			}),
+		},
+	}))
+	// Decrypt the SecureString — scoped so the role can only use KMS via SSM.
+	lambdaFunction.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions:   jsii.Strings("kms:Decrypt"),
+		Resources: jsii.Strings("*"),
+		Conditions: &map[string]interface{}{
+			"StringEquals": map[string]interface{}{
+				"kms:ViaService": fmt.Sprintf("ssm.%s.amazonaws.com", *stack.Region()),
+			},
+		},
+	}))
 
 	// define the apigateway
 	apiGateway := awsapigateway.NewRestApi(stack, jsii.String("projectGateWay"), &awsapigateway.RestApiProps{
@@ -57,6 +101,9 @@ func NewHolmstedetProjectsStack(scope constructs.Construct, id string, props *Ho
 
 	// /project resource
 	projectResource := apiGateway.Root().AddResource(jsii.String("project"), nil)
+
+	// GET /project -- list all projects
+	projectResource.AddMethod(jsii.String("GET"), lambdaIntegration, nil)
 
 	// POST /project -- create new project
 	projectResource.AddMethod(jsii.String("POST"), lambdaIntegration, nil)

@@ -17,3 +17,6 @@
 # CDK asset staging directory
 .cdk.staging
 cdk.out
+
+# Lambda build output (intermediate binary; function.zip is the deploy asset)
+/lambda/bootstrap
