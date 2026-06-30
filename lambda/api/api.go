@@ -139,6 +139,30 @@ func (api *ApiHandler) GetProject(request events.APIGatewayProxyRequest) (events
 	}, nil
 }
 
+func (api *ApiHandler) ListProjects(request events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
+	projects, err := api.dbStore.ListProjects()
+	if err != nil {
+		return events.APIGatewayProxyResponse{
+			Body:       "Error listing projects",
+			StatusCode: http.StatusInternalServerError,
+		}, err
+	}
+
+	body, err := json.Marshal(projects)
+	if err != nil {
+		return events.APIGatewayProxyResponse{
+			Body:       "Error encoding projects",
+			StatusCode: http.StatusInternalServerError,
+		}, err
+	}
+
+	return events.APIGatewayProxyResponse{
+		Body:       string(body),
+		StatusCode: http.StatusOK,
+		Headers:    map[string]string{"Content-Type": "application/json"},
+	}, nil
+}
+
 func (api *ApiHandler) EditProject(request events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 	projectID := request.PathParameters["projectID"]
 

@@ -19,6 +19,7 @@ type ProjectStore interface {
 	DoesProjectExist(string) (bool, error)
 	InsertProject(types.Project) error
 	GetProject(string) (types.Project, error)
+	ListProjects() ([]types.Project, error)
 	DeleteProject(string) error
 	EditProject(string, types.Project) (types.Project, error)
 }
@@ -105,6 +106,26 @@ func (d *DynamoDBClient) GetProject(projectID string) (types.Project, error) {
 		return project, err
 	}
 	return project, nil
+}
+
+func (d *DynamoDBClient) ListProjects() ([]types.Project, error) {
+	projects := []types.Project{}
+
+	err := d.databaseStore.ScanPages(&dynamodb.ScanInput{
+		TableName: aws.String(TABLE_NAME),
+	}, func(page *dynamodb.ScanOutput, lastPage bool) bool {
+		var pageProjects []types.Project
+		if err := dynamodbattribute.UnmarshalListOfMaps(page.Items, &pageProjects); err != nil {
+			return false
+		}
+		projects = append(projects, pageProjects...)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return projects, nil
 }
 
 func (d *DynamoDBClient) DeleteProject(projectID string) error {

@@ -28,6 +28,16 @@ func main() {
 
 	lambda.Start(func(request events.APIGatewayProxyRequest) (events.APIGatewayProxyResponse, error) {
 		switch request.Resource {
+		case "/projects":
+			switch request.HTTPMethod {
+			case "GET":
+				return handler.ListProjects(request)
+			default:
+				return events.APIGatewayProxyResponse{
+					StatusCode: http.StatusMethodNotAllowed,
+					Body:       "Method Not Allowed",
+				}, nil
+			}
 		case "/project":
 			switch request.HTTPMethod {
 			case "POST":

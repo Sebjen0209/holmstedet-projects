@@ -44,7 +44,9 @@ func NewHolmstedetProjectsStack(scope constructs.Construct, id string, props *Ho
 			AllowOrigins: jsii.Strings("*"),
 		},
 		DeployOptions: &awsapigateway.StageOptions{
-			LoggingLevel: awsapigateway.MethodLoggingLevel_INFO,
+			LoggingLevel:         awsapigateway.MethodLoggingLevel_INFO,
+			ThrottlingRateLimit:  jsii.Number(10),
+			ThrottlingBurstLimit: jsii.Number(20),
 		},
 		EndpointConfiguration: &awsapigateway.EndpointConfiguration{
 			Types: &[]awsapigateway.EndpointType{awsapigateway.EndpointType_REGIONAL},
@@ -54,6 +56,12 @@ func NewHolmstedetProjectsStack(scope constructs.Construct, id string, props *Ho
 	// integrate the routes + methods to this endpoint
 	// Lambda Integration
 	lambdaIntegration := awsapigateway.NewLambdaIntegration(lambdaFunction, nil)
+
+	// /projects resource (list)
+	projectsResource := apiGateway.Root().AddResource(jsii.String("projects"), nil)
+
+	// GET /projects -- list all projects
+	projectsResource.AddMethod(jsii.String("GET"), lambdaIntegration, nil)
 
 	// /project resource
 	projectResource := apiGateway.Root().AddResource(jsii.String("project"), nil)
